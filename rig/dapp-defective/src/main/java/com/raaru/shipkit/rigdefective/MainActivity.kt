@@ -93,7 +93,7 @@ class MainActivity : ComponentActivity() {
                 // throws "input is not a valid solana cluster" on
                 // "solana:devnet", killing the session before the
                 // sign leg. (Found in the wallet's own logcat,
-                # harness run 47509584306.)
+                // harness run 47509584306.)
                 val auth = client.authorize(
                     Uri.parse("https://example.com"),
                     Uri.parse("favicon.ico"),

@@ -1,0 +1,41 @@
+name: kit-tools
+
+# The zero-dependency tools prove themselves on every change:
+#   - listing linter: the Paper Moon known-bad fixture must be
+#     refused (naming the website-is-a-website rule) and the clean
+#     fixture must pass.
+#   - lineage pin: synthetic APKs — matching canon passes, wrong
+#     hash refused, wrong package refused.
+# These are discrimination tests, not smoke tests: each tool must
+# fail its planted-bad input or CI fails.
+
+on:
+  push:
+    paths:
+      - "tools/listing-linter/**"
+      - "tools/lineage-pin/**"
+      - "examples/**"
+      - ".github/workflows/kit-tools.yml"
+  pull_request:
+    paths:
+      - "tools/listing-linter/**"
+      - "tools/lineage-pin/**"
+      - "examples/**"
+      - ".github/workflows/kit-tools.yml"
+  workflow_dispatch:
+
+jobs:
+  tools:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Listing linter self-test (must refuse the Paper Moon shape)
+        run: node tools/listing-linter/self-test.mjs
+      - name: Lineage pin self-test (must refuse wrong hash and wrong package)
+        run: node tools/lineage-pin/self-test.mjs
+      - name: Lineage pin against the real VOIDRUNNER canon (structural — APK not in repo)
+        run: |
+          node -e "const c=require('./examples/voidrunner/ship-canon.json'); if(c.product!=='VOIDRUNNER'||c.package!=='com.voidrunner.app'||!/^[0-9a-f]{64}$/.test(c.apk_sha256)) { console.error('canon malformed'); process.exit(1);} console.log('canon shape OK:', c.product, c.package, c.apk_sha256.slice(0,12)+'…')"

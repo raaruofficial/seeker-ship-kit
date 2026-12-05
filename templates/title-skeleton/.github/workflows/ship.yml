@@ -1,0 +1,108 @@
+name: ship
+
+# The pipeline every Seeker Ship Kit title ships through:
+#   build → reviewer harness → listing linter → lineage pin
+# A red stage stops the line. Nothing reaches a submission with a
+# red stage, and no stage's pass may be graded above its surface:
+# the harness ceiling is EMULATION-PROVEN, full stop.
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: android-actions/setup-android@v3
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.11"
+      - name: Build the release candidate (debug-signed in CI)
+        run: gradle assembleDebug --stacktrace
+      - name: Record the candidate hash for the pin stage
+        run: sha256sum app/build/outputs/apk/debug/app-debug.apk | tee apk.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: candidate-apk
+          path: |
+            app/build/outputs/apk/debug/app-debug.apk
+            apk.sha256
+
+  harness:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Fetch the Ship Kit (harness + rig)
+        run: git clone --depth 1 https://github.com/raaruofficial/seeker-ship-kit.git /tmp/ship-kit
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: android-actions/setup-android@v3
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.11"
+      - name: Build the rig wallet
+        working-directory: /tmp/ship-kit/rig
+        run: gradle :wallet:assembleDebug --stacktrace
+      - uses: actions/download-artifact@v4
+        with:
+          name: candidate-apk
+          path: candidate
+      - name: Reviewer harness (ceiling EMULATION-PROVEN)
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          profile: pixel_6
+          script: |
+            node /tmp/ship-kit/tools/reviewer-harness/run-review.mjs \
+              --apk candidate/app-debug.apk \
+              --package {{PACKAGE}} \
+              --wallet-apk /tmp/ship-kit/rig/wallet/build/outputs/apk/debug/wallet-debug.apk \
+              --out harness-report --expect pass
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: harness-report
+          path: harness-report/
+
+  listing:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Fetch the Ship Kit (linter)
+        run: git clone --depth 1 https://github.com/raaruofficial/seeker-ship-kit.git /tmp/ship-kit
+      - name: Listing linter
+        run: node /tmp/ship-kit/tools/listing-linter/lint-listing.mjs listing.json
+
+  pin:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Fetch the Ship Kit (lineage pin)
+        run: git clone --depth 1 https://github.com/raaruofficial/seeker-ship-kit.git /tmp/ship-kit
+      - uses: actions/download-artifact@v4
+        with:
+          name: candidate-apk
+          path: candidate
+      - name: Lineage pin — refuses any APK that is not the canon build
+        run: node /tmp/ship-kit/tools/lineage-pin/pin-check.mjs ship-canon.json candidate/app-debug.apk

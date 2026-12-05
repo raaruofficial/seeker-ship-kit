@@ -1,0 +1,80 @@
+name: reviewer-harness
+
+# Builds the rig (wallet + conforming dApp + defective dApp), then
+# runs the reviewer harness on an emulator in BOTH modes:
+#   - conformance:   the conforming dApp must PASS every flow
+#   - discrimination: the defective dApp (legacy one-argument
+#     signMessage shape — the VOIDRUNNER v1.0.12 defect) must be
+#     REFUSED at the sign leg
+# If the defective build passes, the harness has no verdict power
+# and this workflow fails. That is the point.
+
+on:
+  push:
+    paths:
+      - "rig/**"
+      - "tools/reviewer-harness/**"
+      - ".github/workflows/harness.yml"
+  pull_request:
+    paths:
+      - "rig/**"
+      - "tools/reviewer-harness/**"
+      - ".github/workflows/harness.yml"
+  workflow_dispatch:
+
+jobs:
+  build-rig:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: android-actions/setup-android@v3
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.11"
+      - name: Build rig APKs
+        working-directory: rig
+        run: gradle :wallet:assembleDebug :dapp-conforming:assembleDebug :dapp-defective:assembleDebug --stacktrace
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rig-apks
+          path: |
+            rig/wallet/build/outputs/apk/debug/*.apk
+            rig/dapp-conforming/build/outputs/apk/debug/*.apk
+            rig/dapp-defective/build/outputs/apk/debug/*.apk
+
+  harness:
+    needs: build-rig
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - uses: actions/download-artifact@v4
+        with:
+          name: rig-apks
+          path: rig-apks
+      - name: Conformance + discrimination on the emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          profile: pixel_6
+          script: |
+            set -e
+            WALLET=$(ls rig-apks/wallet/build/outputs/apk/debug/*.apk | head -1)
+            GOOD=$(ls rig-apks/dapp-conforming/build/outputs/apk/debug/*.apk | head -1)
+            BAD=$(ls rig-apks/dapp-defective/build/outputs/apk/debug/*.apk | head -1)
+            node tools/reviewer-harness/run-review.mjs --apk "$GOOD" --package com.raaru.shipkit.rigdapp --wallet-apk "$WALLET" --out harness-report-conforming --expect pass
+            node tools/reviewer-harness/run-review.mjs --apk "$BAD" --package com.raaru.shipkit.rigdefective --wallet-apk "$WALLET" --out harness-report-defective --expect fail-sign
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: harness-reports
+          path: |
+            harness-report-conforming/
+            harness-report-defective/

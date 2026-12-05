@@ -1,0 +1,54 @@
+name: scaffold
+
+# The fixed scaffold must build FRESH on every change, and the two
+# October defects must stay dead:
+#   1. ActivityResultSender constructed anywhere except the single
+#      hoisted instance in MainActivity (the scaffold originally
+#      passed a plain Activity where a ComponentActivity-scoped
+#      sender was required — Oct 12 root cause).
+#   2. The missing successPayload import that broke the sign result
+#      handling.
+# A template that silently rots is how the October build burned a
+# week; this workflow is the rot alarm.
+
+on:
+  push:
+    paths:
+      - "scaffold/**"
+      - ".github/workflows/scaffold.yml"
+  pull_request:
+    paths:
+      - "scaffold/**"
+      - ".github/workflows/scaffold.yml"
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: android-actions/setup-android@v3
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.11"
+      - name: Defect-pattern greps (the October defects, kept dead)
+        working-directory: scaffold
+        run: |
+          set -e
+          # Exactly one ActivityResultSender construction, in MainActivity.
+          COUNT=$(grep -rn "ActivityResultSender(" app/src/main/java --include=*.kt | wc -l)
+          echo "ActivityResultSender constructions: $COUNT"
+          test "$COUNT" -eq 1
+          grep -rn "ActivityResultSender(" app/src/main/java --include=*.kt | grep -q "MainActivity.kt"
+          # MainActivity must be a ComponentActivity.
+          grep -q "ComponentActivity" app/src/main/java/com/raaru/shipkit/scaffold/MainActivity.kt
+          # The successPayload import must be present where sign results are read.
+          grep -q "import com.solana.mobilewalletadapter.clientlib.successPayload" app/src/main/java/com/raaru/shipkit/scaffold/wallet/WalletManager.kt
+          echo "defect-pattern greps OK"
+      - name: Build the scaffold fresh
+        working-directory: scaffold
+        run: gradle assembleDebug --stacktrace

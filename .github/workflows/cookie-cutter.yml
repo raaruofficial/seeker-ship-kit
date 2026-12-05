@@ -1,0 +1,58 @@
+name: cookie-cutter
+
+# The generator proof: stamp a throwaway title, then run the parts
+# of its own pipeline that execute without an emulator — the
+# listing linter against the stamped listing, and a fresh Gradle
+# build of the stamped project under its NEW package name. A stamp
+# that doesn't compile or doesn't lint is a broken cookie cutter,
+# and it fails here, not in some future title's first week.
+
+on:
+  push:
+    paths:
+      - "bin/**"
+      - "templates/**"
+      - "scaffold/**"
+      - ".github/workflows/cookie-cutter.yml"
+  pull_request:
+    paths:
+      - "bin/**"
+      - "templates/**"
+      - "scaffold/**"
+      - ".github/workflows/cookie-cutter.yml"
+  workflow_dispatch:
+
+jobs:
+  stamp-and-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: android-actions/setup-android@v3
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.11"
+      - name: Stamp the demo title (DEMO — throwaway, never a product)
+        run: node bin/new-title.mjs "Kit Demo" --slug kit-demo --out /tmp/kit-demo
+      - name: The stamped listing passes the linter
+        run: node tools/listing-linter/lint-listing.mjs /tmp/kit-demo/listing.json
+      - name: The stamp is internally consistent (canon package == stamped package)
+        run: |
+          node -e "
+            const c = require('/tmp/kit-demo/ship-canon.json');
+            if (c.package !== 'com.raaru.kitdemo') { console.error('canon package mismatch:', c.package); process.exit(1); }
+            if (c.repo !== 'raaruofficial/kit-demo') { console.error('canon repo mismatch:', c.repo); process.exit(1); }
+            console.log('stamp consistency OK:', c.package, c.repo);
+          "
+          grep -q 'applicationId = "com.raaru.kitdemo"' /tmp/kit-demo/app/build.gradle.kts
+          test -f /tmp/kit-demo/app/src/main/java/com/raaru/kitdemo/MainActivity.kt
+          ! grep -rq "shipkit.scaffold" /tmp/kit-demo/app/src/main/java
+      - name: The stamped project builds fresh under its new package
+        working-directory: /tmp/kit-demo
+        run: gradle assembleDebug --stacktrace

@@ -62,7 +62,9 @@ class RigWalletActivity : Activity() {
             return
         }
         statusView.text = "Ship Kit Rig Wallet — session starting"
-        scenario = associationUri.createScenario(
+        Log.i(TAG, "RIGWALLET ASSOCIATION uri=$associationUri type=${associationUri.javaClass.simpleName}")
+        scenario = try {
+            associationUri.createScenario(
             applicationContext,
             MobileWalletAdapterConfig(
                 10,
@@ -76,9 +78,13 @@ class RigWalletActivity : Activity() {
             ),
             AuthIssuerConfig("ship-kit-rig-wallet"),
             RigCallbacks()
-        ).also {
-            Log.i(TAG, "RIGWALLET SCENARIO_START")
-            it.start()
+            ).also {
+                Log.i(TAG, "RIGWALLET SCENARIO_START type=${it.javaClass.simpleName}")
+                it.start()
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "RIGWALLET SCENARIO_CREATE_FAILED ${e.javaClass.simpleName}: ${e.message}")
+            null
         }
     }
 

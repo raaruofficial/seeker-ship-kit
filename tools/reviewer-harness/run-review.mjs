@@ -205,6 +205,7 @@ const report = {
   fixLedgerSequence:
     "Install the rig wallet and the candidate on the emulator; launch the candidate with --es rigflow full; grade install / first screen / connect / signMessage / sign transaction / sign-and-send from the RIGFLOW markers; review every capture to its last frame before claiming the grade.",
 };
+writeFileSync(resolve(outDir, "logcat-full.txt"), logLines.join("\n") + "\n");
 writeFileSync(resolve(outDir, "report.json"), JSON.stringify(report, null, 2) + "\n");
 writeFileSync(
   resolve(outDir, "report.md"),

@@ -168,8 +168,19 @@ function loadCanon() {
   }
 }
 
+/** Poll the window hierarchy until it yields visible text. */
+async function waitForUiTexts(timeoutMs = 30000) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const texts = await dumpUiTexts();
+    if (texts && texts.length) return texts;
+    await sleep(1000);
+  }
+  return null;
+}
+
 /** Grade the first screen against the canon's declared landmarks. */
-async function gradeFirstScreen(canon) {
+async function gradeFirstScreen(canon, texts) {
   const landmarks = canon?.first_screen?.landmarks ?? [];
   if (canon?.package && canon.package !== PKG) {
     grade("first-screen-identity", false,
@@ -180,7 +191,6 @@ async function gradeFirstScreen(canon) {
     grade("first-screen-identity", false, "canon declares no first_screen.landmarks — there is nothing to check the screen against");
     return { ok: false, missing: landmarks, observed: [] };
   }
-  const texts = await dumpUiTexts();
   if (texts === null) {
     grade("first-screen-identity", false, "uiautomator dump unavailable — the first screen could not be read, so its identity is unproven");
     return { ok: false, missing: landmarks, observed: [] };
@@ -196,6 +206,9 @@ async function gradeFirstScreen(canon) {
 function launch(rigflow) {
   return adbShell(`am start -n ${PKG}/.MainActivity --es rigflow ${rigflow}`);
 }
+function launchPlain() {
+  return adbShell(`am start -n ${PKG}/.MainActivity`);
+}
 
 let failureSignature = null;
 
@@ -204,15 +217,26 @@ async function runFlows(canon) {
   grade("install-wallet", true, "rig wallet installed");
   await adbCmd("install", "-r", "-g", APK);
   grade("install", true, `${PKG} installed`);
+  if (canon) {
+    // Identity pass FIRST, on a plain launch with no flow running:
+    // once the rig flow starts, the wallet's association screen
+    // takes the foreground within seconds and the candidate's own
+    // first screen is gone (CI run 47513506042 graded the WALLET's
+    // screen and failed a conforming build). A plain launch renders
+    // the same first screen with nothing racing it.
+    launchPlain();
+    const texts = await waitForUiTexts(30000);
+    await capture("01-first-screen.png");
+    await gradeFirstScreen(canon, texts);
+    try { adbShell(`am force-stop ${PKG}`); } catch {}
+    await sleep(1000);
+  }
   try { adbShell("logcat -c"); } catch {}
   launch("full");
   const launched = await waitForMarker((l) => l.includes("RIGFLOW LAUNCHED"), 60000);
   grade("launch-first-screen", !!launched, launched || "no RIGFLOW LAUNCHED marker within 60s");
-  await capture("01-first-screen.png");
+  if (!canon) await capture("01-first-screen.png");
   if (!launched) return false;
-  if (canon) {
-    await gradeFirstScreen(canon);
-  }
   // The rig's marker vocabulary (rig/*/RigFlow): CONNECTED, SIGN_OK,
   // SIGN_TX_OK, SIGNANDSEND_OK / SIGNANDSEND_NOT_SUBMITTED. These
   // names are the contract — v1's CI-proven set.
@@ -275,13 +299,15 @@ async function runFirstScreen(canon) {
   if (WALLET_APK) await adbCmd("install", "-r", "-g", WALLET_APK);
   await adbCmd("install", "-r", "-g", APK);
   grade("install", true, `${PKG} installed`);
-  try { adbShell("logcat -c"); } catch {}
-  launch("full");
-  const launched = await waitForMarker((l) => l.includes("RIGFLOW LAUNCHED"), 60000);
-  grade("launch-first-screen", !!launched, launched || "no RIGFLOW LAUNCHED marker within 60s");
+  // Plain launch, nothing auto-running: the first screen is graded
+  // as the user meets it, with no flow racing the read.
+  launchPlain();
+  const texts = await waitForUiTexts(30000);
+  grade("launch-first-screen", !!texts,
+    texts ? `first screen rendered (${texts.length} visible texts)` : "window hierarchy unreadable or empty within 30s of launch");
   await capture("01-first-screen.png");
-  if (!launched) return false;
-  const r = await gradeFirstScreen(canon);
+  if (!texts) return false;
+  const r = await gradeFirstScreen(canon, texts);
   if (!r.ok) {
     failureSignature =
       `first-screen identity mismatch — the build does not open on its canon's declared surface. Missing landmark(s): ${r.missing.join(" | ")}. Observed on screen: ${r.observed.slice(0, 8).join(" | ")}`;

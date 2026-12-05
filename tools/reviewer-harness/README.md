@@ -65,7 +65,12 @@ The first-screen check reads the live window hierarchy
 (uiautomator) and requires every landmark the canon's
 `first_screen.landmarks` declares to be on screen; the canon's
 package must match the installed package or the leg refuses on
-that ground alone. The upgrade leg also grades that the version
+that ground alone. The read happens on a PLAIN launch, before any
+flow runs: once a wallet flow starts, the wallet's association
+screen takes the foreground within seconds and the candidate's
+own first screen no longer exists to be graded (learned in CI —
+the harness graded the rig wallet's screen and failed a
+conforming build). The upgrade leg also grades that the version
 actually advanced — an "upgrade" to the same versionCode would be
 vacuous, and the harness says so.
 

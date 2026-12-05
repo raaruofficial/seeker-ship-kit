@@ -94,8 +94,13 @@ class RigFlow {
                 mark(if (!sigs.isNullOrEmpty()) "SIGNANDSEND_OK" else "SIGNANDSEND_FAIL empty signatures", onStatus)
             }
             is TransactionResult.Failure -> {
-                val name = r.e.javaClass.name
-                if (name.contains("NotSubmitted")) {
+                // A wallet that signs but does not submit answers with
+                // the protocol's not-submitted error (-4, "transactions
+                // not submitted") — surfaced by clientlib-ktx as a
+                // JsonRpc20RemoteException, not a typed exception. That
+                // error IS the honest rig outcome; anything else fails.
+                val text = "${r.e.javaClass.name}: ${r.e.message}"
+                if (text.contains("NotSubmitted") || text.lowercase().contains("not submitted")) {
                     mark("SIGNANDSEND_NOT_SUBMITTED signed, honestly not sent (offline rig)", onStatus)
                 } else {
                     mark("SIGNANDSEND_FAIL ${r.e.message}", onStatus)

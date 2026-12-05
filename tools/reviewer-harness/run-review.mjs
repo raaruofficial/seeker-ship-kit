@@ -209,25 +209,63 @@ async function runFlows(canon) {
   const launched = await waitForMarker((l) => l.includes("RIGFLOW LAUNCHED"), 60000);
   grade("launch-first-screen", !!launched, launched || "no RIGFLOW LAUNCHED marker within 60s");
   await capture("01-first-screen.png");
+  if (!launched) return false;
   if (canon) {
     await gradeFirstScreen(canon);
   }
-  const expectations = [
-    ["connect", "CONNECT_OK"],
-    ["sign-message", "SIGN_MESSAGE_OK"],
-    ["sign-transaction", "SIGN_TX_OK"],
-    ["sign-and-send", "SIGN_AND_SEND_OK"],
-  ];
-  for (const [name, marker] of expectations) {
-    const line = await waitForMarker(
-      (l) => l.includes(`RIGFLOW ${marker}`) || l.includes(`RIGFLOW ${marker.replace("_OK", "_FAIL")}`),
-      90000
-    );
-    const ok = !!line && line.includes(marker);
-    if (!ok && line) failureSignature = line;
-    grade(name, ok, line || `no RIGFLOW ${marker} marker within 90s`);
-    await capture(`capture-after-${name}.png`);
+  // The rig's marker vocabulary (rig/*/RigFlow): CONNECTED, SIGN_OK,
+  // SIGN_TX_OK, SIGNANDSEND_OK / SIGNANDSEND_NOT_SUBMITTED. These
+  // names are the contract — v1's CI-proven set.
+  const connected = await waitForMarker((l) => l.includes("RIGFLOW CONNECTED"), 90000);
+  grade("wallet-connect", !!connected, connected || "no RIGFLOW CONNECTED marker within 90s");
+  await capture("02-after-connect.png");
+
+  if (EXPECT === "fail-sign") {
+    // Discrimination: the defective build must be REFUSED at the
+    // sign leg (SIGN_FAIL, carrying the wallet's rejection), and
+    // its legacy sign must NOT be answered (no SIGN_OK, no
+    // SIGN_ANOMALY). Here the expected failure IS the pass.
+    const fail = await waitForMarker((l) => l.includes("RIGFLOW SIGN_FAIL"), 120000);
+    const lines = await logLines();
+    const anomaly = lines.find((l) => l.includes("RIGFLOW SIGN_ANOMALY") || l.includes("RIGFLOW SIGN_OK"));
+    await capture("03-sign-leg.png");
+    if (fail && !anomaly) {
+      grade("sign-message-legacy-shape", true, `candidate refused at the sign leg as designed: ${fail}`);
+      failureSignature = fail;
+      return true;
+    }
+    grade("sign-message-legacy-shape", false, anomaly
+      ? `candidate's legacy sign was ANSWERED — rig premise broken: ${anomaly}`
+      : "candidate did not produce the expected sign-leg refusal");
+    if (fail) failureSignature = fail;
+    return false;
   }
+
+  const signOk = await waitForMarker((l) => l.includes("RIGFLOW SIGN_OK"), 120000);
+  grade("sign-message", !!signOk, signOk || "no RIGFLOW SIGN_OK marker within 120s (signature must verify on-device)");
+  await capture("03-after-sign.png");
+
+  const signTx = await waitForMarker(
+    (l) => l.includes("RIGFLOW SIGN_TX_OK") || l.includes("RIGFLOW SIGN_TX_FAIL"),
+    120000
+  );
+  const txOk = !!signTx && signTx.includes("SIGN_TX_OK");
+  if (!txOk && signTx) failureSignature = signTx;
+  grade("sign-transaction", txOk, signTx || "no sign-transaction marker within 120s");
+  await capture("04-after-sign-tx.png");
+
+  const send = await waitForMarker(
+    (l) => l.includes("RIGFLOW SIGNANDSEND_OK") || l.includes("RIGFLOW SIGNANDSEND_NOT_SUBMITTED") || l.includes("RIGFLOW SIGNANDSEND_FAIL"),
+    120000
+  );
+  const sendOk = !!send && !send.includes("SIGNANDSEND_FAIL");
+  if (!sendOk && send) failureSignature = send;
+  grade("sign-and-send", sendOk,
+    send || "no sign-and-send marker within 120s (rig wallet answers NOT SUBMITTED — an honest signed-not-sent result passes; silence or garbage fails)");
+  await capture("05-after-sign-and-send.png");
+
+  const complete = (await logLines()).some((l) => l.includes("RIGFLOW FLOW_COMPLETE"));
+  grade("flow-complete", complete, complete ? "RIGFLOW FLOW_COMPLETE observed" : "no RIGFLOW FLOW_COMPLETE marker — the flow did not run to its end");
   const allOk = flows.every((f) => f.pass);
   if (allOk) failureSignature = null;
   return allOk;
@@ -369,11 +407,12 @@ async function main() {
   if (EXPECT === "pass") {
     verdict = runPass;
   } else if (EXPECT === "fail-sign") {
-    const signFlow = flows.find((f) => f.name === "sign-message");
-    const sigOk = !!failureSignature && failureSignature.includes("request must contain an array of addresses");
-    verdict = !runPass && signFlow && !signFlow.pass && sigOk;
+    // runFlows grades the discrimination itself in this mode: its
+    // return value IS the verdict (true = refused at the sign leg,
+    // legacy sign unanswered).
+    verdict = runPass;
     if (!verdict) {
-      note(`DISCRIMINATION FAILURE: expected the defective build to fail sign-message with the legacy one-argument rejection; got runPass=${runPass}, signature=${failureSignature ?? "none"}`);
+      note(`DISCRIMINATION FAILURE: expected the defective build to be refused at the sign leg; signature=${failureSignature ?? "none"}`);
     }
   } else if (EXPECT === "fail-first-screen") {
     const fsFlow = flows.find((f) => f.name === "first-screen-identity");

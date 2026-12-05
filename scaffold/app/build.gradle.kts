@@ -56,11 +56,11 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
     // PINNED — see header. Never a "+" version here.
     implementation("com.solanamobile:mobile-wallet-adapter-clientlib-ktx:2.0.8")
-}
-
     // androidx.core 1.17 demands AGP 8.9.1+; the estate stack pins
     // AGP 8.7.3, so core is held at the last compatible line.
     constraints {
         implementation("androidx.core:core") { version { strictly("1.15.0") } }
         implementation("androidx.core:core-ktx") { version { strictly("1.15.0") } }
     }
+}
+

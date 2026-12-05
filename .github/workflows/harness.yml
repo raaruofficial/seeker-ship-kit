@@ -68,13 +68,12 @@ jobs:
           api-level: 34
           arch: x86_64
           profile: pixel_6
+          # NOTE: this action runs each script line as its own shell —
+          # variables do NOT persist between lines. Paths are inlined
+          # (globs expand inside the line that uses them).
           script: |
-            set -e
-            WALLET=$(ls rig-apks/wallet/build/outputs/apk/debug/*.apk | head -1)
-            GOOD=$(ls rig-apks/dapp-conforming/build/outputs/apk/debug/*.apk | head -1)
-            BAD=$(ls rig-apks/dapp-defective/build/outputs/apk/debug/*.apk | head -1)
-            node tools/reviewer-harness/run-review.mjs --apk "$GOOD" --package com.raaru.shipkit.rigdapp --wallet-apk "$WALLET" --out harness-report-conforming --expect pass
-            node tools/reviewer-harness/run-review.mjs --apk "$BAD" --package com.raaru.shipkit.rigdefective --wallet-apk "$WALLET" --out harness-report-defective --expect fail-sign
+            node tools/reviewer-harness/run-review.mjs --apk rig-apks/dapp-conforming/build/outputs/apk/debug/dapp-conforming-debug.apk --package com.raaru.shipkit.rigdapp --wallet-apk rig-apks/wallet/build/outputs/apk/debug/wallet-debug.apk --out harness-report-conforming --expect pass
+            node tools/reviewer-harness/run-review.mjs --apk rig-apks/dapp-defective/build/outputs/apk/debug/dapp-defective-debug.apk --package com.raaru.shipkit.rigdefective --wallet-apk rig-apks/wallet/build/outputs/apk/debug/wallet-debug.apk --out harness-report-defective --expect fail-sign
       - uses: actions/upload-artifact@v4
         if: always()
         with:

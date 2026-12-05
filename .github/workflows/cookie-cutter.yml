@@ -34,10 +34,9 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
-      - uses: android-actions/setup-android@v3
       - uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: "8.11"
+          gradle-version: "8.11.1"
       - name: Stamp the demo title (DEMO — throwaway, never a product)
         run: node bin/new-title.mjs "Kit Demo" --slug kit-demo --out /tmp/kit-demo
       - name: The stamped listing passes the linter

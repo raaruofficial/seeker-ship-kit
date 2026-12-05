@@ -87,11 +87,18 @@ class MainActivity : ComponentActivity() {
                 val client = clientFuture.get(45, TimeUnit.SECONDS)
                 pendingClient = client
 
+                // The Java clientlib's 4th authorize argument is a
+                // CLUSTER name ("devnet"), not a chain identifier —
+                // walletlib's server converts cluster→chain and
+                // throws "input is not a valid solana cluster" on
+                // "solana:devnet", killing the session before the
+                // sign leg. (Found in the wallet's own logcat,
+                # harness run 47509584306.)
                 val auth = client.authorize(
                     Uri.parse("https://example.com"),
                     Uri.parse("favicon.ico"),
                     "Rig Dapp Defective",
-                    "solana:devnet"
+                    "devnet"
                 ).get(45, TimeUnit.SECONDS)
                 mark("CONNECTED account=${auth.accounts.firstOrNull()?.publicKey?.size ?: 0}B")
 

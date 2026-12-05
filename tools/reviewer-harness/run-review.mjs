@@ -204,7 +204,7 @@ async function runFlows(canon) {
   grade("install-wallet", true, "rig wallet installed");
   await adbCmd("install", "-r", "-g", APK);
   grade("install", true, `${PKG} installed`);
-  await adbShell("logcat -c").catch(() => "");
+  try { adbShell("logcat -c"); } catch {}
   launch("full");
   const launched = await waitForMarker((l) => l.includes("RIGFLOW LAUNCHED"), 60000);
   grade("launch-first-screen", !!launched, launched || "no RIGFLOW LAUNCHED marker within 60s");
@@ -237,7 +237,7 @@ async function runFirstScreen(canon) {
   if (WALLET_APK) await adbCmd("install", "-r", "-g", WALLET_APK);
   await adbCmd("install", "-r", "-g", APK);
   grade("install", true, `${PKG} installed`);
-  await adbShell("logcat -c").catch(() => "");
+  try { adbShell("logcat -c"); } catch {}
   launch("full");
   const launched = await waitForMarker((l) => l.includes("RIGFLOW LAUNCHED"), 60000);
   grade("launch-first-screen", !!launched, launched || "no RIGFLOW LAUNCHED marker within 60s");
@@ -256,10 +256,10 @@ async function runColdStart() {
   grade("install-wallet", true, "rig wallet installed");
   // Clean slate: a session persisted by an earlier run must not
   // leak into this one — the leg grades THIS sign-in's hand-off.
-  await adbShell(`pm uninstall ${PKG}`).catch(() => "");
+  try { adbShell(`pm uninstall ${PKG}`); } catch {}
   await adbCmd("install", "-g", APK);
   grade("install", true, `${PKG} installed (clean)`);
-  await adbShell("logcat -c").catch(() => "");
+  try { adbShell("logcat -c"); } catch {}
   launch("session");
   const saved = await waitForMarker(
     (l) => l.includes("RIGFLOW SESSION_SAVED") || l.includes("RIGFLOW SESSION_SAVE_FAIL"),
@@ -292,11 +292,11 @@ async function runColdStart() {
 
 async function runUpgrade() {
   // Clean slate, then v1 writes its state.
-  await adbShell(`pm uninstall ${PKG}`).catch(() => "");
+  try { adbShell(`pm uninstall ${PKG}`); } catch {}
   await adbCmd("install", "-g", APK_OLD);
   const vcOld = await installedVersionCode();
   grade("install-previous", true, `${PKG} v${vcOld ?? "?"} installed (clean)`);
-  await adbShell("logcat -c").catch(() => "");
+  try { adbShell("logcat -c"); } catch {}
   launch("persist");
   const written = await waitForMarker(
     (l) => l.includes("RIGFLOW STATE_WRITTEN"),

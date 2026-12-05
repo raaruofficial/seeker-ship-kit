@@ -83,15 +83,15 @@ class RigWalletActivity : Activity() {
     }
 
     private inner class RigCallbacks : LocalScenario.Callbacks {
-        override fun onScenarioReady() = Log.i(TAG, "RIGWALLET SCENARIO_READY")
-        override fun onScenarioServingClients() = Log.i(TAG, "RIGWALLET SERVING_CLIENTS")
+        override fun onScenarioReady() { Log.i(TAG, "RIGWALLET SCENARIO_READY") }
+        override fun onScenarioServingClients() { Log.i(TAG, "RIGWALLET SERVING_CLIENTS") }
         override fun onScenarioServingComplete() {
             Log.i(TAG, "RIGWALLET SERVING_COMPLETE")
             scenario?.close()
         }
 
-        override fun onScenarioComplete() = Log.i(TAG, "RIGWALLET SCENARIO_COMPLETE")
-        override fun onScenarioError() = Log.e(TAG, "RIGWALLET SCENARIO_ERROR")
+        override fun onScenarioComplete() { Log.i(TAG, "RIGWALLET SCENARIO_COMPLETE") }
+        override fun onScenarioError() { Log.e(TAG, "RIGWALLET SCENARIO_ERROR") }
         override fun onScenarioTeardownComplete() {
             Log.i(TAG, "RIGWALLET TEARDOWN_COMPLETE")
             runOnUiThread {

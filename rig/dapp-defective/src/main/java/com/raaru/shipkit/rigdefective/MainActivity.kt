@@ -120,14 +120,14 @@ class MainActivity : ComponentActivity() {
                     // is broken — record it loudly as an anomaly.
                     mark("SIGN_ANOMALY legacy shape was answered: $raw")
                 } catch (e: Exception) {
-                    val chain = generateSequence(e) { it.cause }
+                    val chain = generateSequence<Throwable>(e) { it.cause }
                         .map { "${it.javaClass.simpleName}: ${it.message}" }
                         .joinToString(" <- ")
                     mark("SIGN_FAIL legacy one-argument shape rejected ($chain)")
                 }
                 mark("FLOW_COMPLETE")
             } catch (e: Exception) {
-                val chain = generateSequence(e) { it.cause }
+                val chain = generateSequence<Throwable>(e) { it.cause }
                     .map { "${it.javaClass.simpleName}: ${it.message}" }
                     .joinToString(" <- ")
                 mark("CONNECT_FAIL ($chain)")

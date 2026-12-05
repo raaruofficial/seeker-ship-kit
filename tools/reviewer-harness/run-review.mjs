@@ -101,10 +101,6 @@ async function waitForMarker(predicate, timeoutMs, fromIndex = 0) {
   }
   return null;
 }
-async function lineCount() {
-  return (await logLines()).length;
-}
-
 async function capture(name) {
   const file = resolve(OUT, name);
   const remote = `/sdcard/shipkit-${name}`;
@@ -352,14 +348,18 @@ async function runColdStart() {
     return false;
   }
   await adbShell(`am force-stop ${PKG}`);
-  note("process force-stopped — cold start next; only fresh log lines count from here");
+  note("process force-stopped — cold start next; the log buffer is cleared so only the cold start's own lines can grade it");
   await sleep(2000);
-  const offset = await lineCount();
+  // Buffer CLEAR, not a line offset: logcat's ring buffer rotates
+  // under a long multi-leg run, and an absolute line index into a
+  // rotated buffer silently points past the marker being waited
+  // for (the upgrade leg's STATE_SURVIVED was on screen while the
+  // harness read past it — CI run 47514787096, capture-reviewed).
+  try { adbShell("logcat -c"); } catch {}
   launch("session-check");
   const verdict = await waitForMarker(
     (l) => l.includes("RIGFLOW SESSION_ALIVE") || l.includes("RIGFLOW SESSION_LOST"),
-    120000,
-    offset
+    120000
   );
   const alive = !!verdict && verdict.includes("SESSION_ALIVE");
   grade("session-survives-cold-start", alive,
@@ -401,12 +401,13 @@ async function runUpgrade() {
   // a store upgrade, the app is not running when next opened.
   try { adbShell(`am force-stop ${PKG}`); } catch {}
   await sleep(1000);
-  const offset = await lineCount();
+  // Buffer clear before the relaunch — see runColdStart: a line
+  // offset into a rotating ring buffer is not a stable reference.
+  try { adbShell("logcat -c"); } catch {}
   launch("persist-check");
   const verdict = await waitForMarker(
     (l) => l.includes("RIGFLOW STATE_SURVIVED") || l.includes("RIGFLOW STATE_LOST"),
-    60000,
-    offset
+    60000
   );
   const survived = !!verdict && verdict.includes("STATE_SURVIVED");
   grade("state-survives-upgrade", survived,

@@ -168,15 +168,30 @@ function loadCanon() {
   }
 }
 
-/** Poll the window hierarchy until it yields visible text. */
-async function waitForUiTexts(timeoutMs = 30000) {
+/** Poll the window hierarchy until it yields the app's visible text. */
+async function waitForUiTexts(timeoutMs = 60000) {
   const deadline = Date.now() + timeoutMs;
+  let last = null;
+  let lastGood = null;
   while (Date.now() < deadline) {
     const texts = await dumpUiTexts();
-    if (texts && texts.length) return texts;
-    await sleep(1000);
+    if (texts && texts.length) {
+      last = texts;
+      // A system ANR dialog ("<app> isn't responding — Close app /
+      // Wait") can squat on the foreground of a loaded emulator and
+      // be the only thing the dump can see (CI run 47514465900:
+      // Pixel Launcher's ANR was graded as the candidate's first
+      // screen). It is not the app's window: dismiss it and keep
+      // waiting rather than grading the dialog.
+      const anr = texts.some((t) => t.includes("isn't responding") || t.includes("isn’t responding"));
+      if (!anr) return texts;
+      lastGood = null;
+      try { adbShell("input keyevent 4"); } catch {}
+      note("a system ANR dialog is squatting on the foreground — dismissed it, still waiting for the app window");
+    }
+    await sleep(1500);
   }
-  return null;
+  return lastGood ?? last;
 }
 
 /** Grade the first screen against the canon's declared landmarks. */
@@ -225,7 +240,7 @@ async function runFlows(canon) {
     // screen and failed a conforming build). A plain launch renders
     // the same first screen with nothing racing it.
     launchPlain();
-    const texts = await waitForUiTexts(30000);
+    const texts = await waitForUiTexts(60000);
     await capture("01-first-screen.png");
     await gradeFirstScreen(canon, texts);
     try { adbShell(`am force-stop ${PKG}`); } catch {}
@@ -302,9 +317,9 @@ async function runFirstScreen(canon) {
   // Plain launch, nothing auto-running: the first screen is graded
   // as the user meets it, with no flow racing the read.
   launchPlain();
-  const texts = await waitForUiTexts(30000);
+  const texts = await waitForUiTexts(60000);
   grade("launch-first-screen", !!texts,
-    texts ? `first screen rendered (${texts.length} visible texts)` : "window hierarchy unreadable or empty within 30s of launch");
+    texts ? `first screen rendered (${texts.length} visible texts)` : "window hierarchy unreadable or empty within 60s of launch");
   await capture("01-first-screen.png");
   if (!texts) return false;
   const r = await gradeFirstScreen(canon, texts);

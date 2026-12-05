@@ -80,7 +80,7 @@ let logcatChild = null;
 let logLines = [];
 function startLogcat() {
   logLines = [];
-  logcatChild = spawn(adb, ["logcat", "-v", "brief", "RigFlow:I", "RigWallet:I", "*:S"]);
+  logcatChild = spawn(adb, ["logcat", "-v", "brief"]);
   let buf = "";
   logcatChild.stdout.on("data", (d) => {
     buf += d;
@@ -201,7 +201,7 @@ const report = {
   failureSignature,
   captures: ["01-first-screen.png", "02-after-connect.png", "03-after-sign.png", "04-after-sign-tx.png", "05-after-sign-and-send.png"]
     .filter((n) => flows.length > 0),
-  logcatTail: logLines.slice(-80),
+  logcatTail: logLines.filter((l) => /RigFlow|RigWallet|mobilewalletadapter|MobileWalletAdapter|walletlib/i.test(l)).slice(-120),
   fixLedgerSequence:
     "Install the rig wallet and the candidate on the emulator; launch the candidate with --es rigflow full; grade install / first screen / connect / signMessage / sign transaction / sign-and-send from the RIGFLOW markers; review every capture to its last frame before claiming the grade.",
 };

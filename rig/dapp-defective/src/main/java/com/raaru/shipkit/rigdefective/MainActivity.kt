@@ -82,8 +82,8 @@ class MainActivity : ComponentActivity() {
                 val intent = LocalAssociationIntentCreator.createAssociationIntent(
                     null, sc.port, sc.session
                 )
-                val clientFuture = sc.start()
                 associationLauncher.launch(intent)
+                val clientFuture = sc.start()
                 val client = clientFuture.get(45, TimeUnit.SECONDS)
                 pendingClient = client
 

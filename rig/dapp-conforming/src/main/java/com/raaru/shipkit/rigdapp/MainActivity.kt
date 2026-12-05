@@ -31,7 +31,10 @@ import kotlinx.coroutines.launch
  * markers and from the captures, never from a screen scrape alone.
  *
  * The harness drives it with:  adb shell am start -n
- * com.raaru.shipkit.rigdapp/.MainActivity --es rigflow full
+ * com.raaru.shipkit.rigdapp/.MainActivity --es rigflow <mode>
+ *   full          — the six reviewer flows
+ *   persist       — upgrade leg: write the persisted-state token (v1)
+ *   persist-check — upgrade leg: read it back after upgrade (v2)
  */
 class MainActivity : ComponentActivity() {
     private lateinit var sender: ActivityResultSender
@@ -39,21 +42,26 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         sender = ActivityResultSender(this)
-        val autorun = intent?.getStringExtra("rigflow") == "full"
-        setContent { RigScreen(sender = sender, autorun = autorun) }
+        val mode = intent?.getStringExtra("rigflow") ?: ""
+        setContent { RigScreen(sender = sender, mode = mode) }
     }
 }
 
 @Composable
-fun RigScreen(sender: ActivityResultSender, autorun: Boolean) {
+fun RigScreen(sender: ActivityResultSender, mode: String) {
     val flow = remember { RigFlow() }
     var status by remember { mutableStateOf("RIGFLOW IDLE") }
     val scope = rememberCoroutineScope()
+    val context = androidx.compose.ui.platform.LocalContext.current
 
-    LaunchedEffect(autorun) {
-        if (autorun) {
-            Log.i(RigFlow.TAG, "RIGFLOW LAUNCHED first screen rendered")
-            flow.runFull(sender) { status = it }
+    LaunchedEffect(mode) {
+        when (mode) {
+            "full" -> {
+                Log.i(RigFlow.TAG, "RIGFLOW LAUNCHED first screen rendered")
+                flow.runFull(sender) { status = it }
+            }
+            "persist" -> status = "RIGFLOW " + RigState.write(context)
+            "persist-check" -> status = "RIGFLOW " + RigState.check(context)
         }
     }
 

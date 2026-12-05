@@ -14,12 +14,34 @@ android {
         applicationId = "com.raaru.shipkit.rigdapp"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1.0"
+        // Version is a build property so CI can mint the upgrade
+        // leg's pair from one commit: -PrigVersionCode=1 (install)
+        // and -PrigVersionCode=2 (upgrade target).
+        versionCode = (project.findProperty("rigVersionCode") as String?)?.toInt() ?: 1
+        versionName = (project.findProperty("rigVersionName") as String?) ?: "0.1.0"
+        buildConfigField("boolean", "WIPE_ON_UPGRADE", "false")
+    }
+
+    // Flavours are the upgrade leg's two migration behaviours, same
+    // applicationId (an upgrade must be the same app):
+    //   standard — v2 reads the state v1 wrote; it survives.
+    //   wipe     — v2's "migration" clears persisted state on the
+    //              upgrade check; the harness's upgrade leg must
+    //              refuse this build (negative control).
+    flavorDimensions += "rigvariant"
+    productFlavors {
+        create("standard") {
+            dimension = "rigvariant"
+        }
+        create("wipe") {
+            dimension = "rigvariant"
+            buildConfigField("boolean", "WIPE_ON_UPGRADE", "true")
+        }
     }
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

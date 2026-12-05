@@ -1,24 +1,32 @@
 name: reviewer-harness
 
-# Builds the rig (wallet + conforming dApp + defective dApp), then
-# runs the reviewer harness on an emulator in BOTH modes:
-#   - conformance:   the conforming dApp must PASS every flow
-#   - discrimination: the defective dApp (legacy one-argument
-#     signMessage shape — the VOIDRUNNER v1.0.12 defect) must be
-#     REFUSED at the sign leg
-# If the defective build passes, the harness has no verdict power
-# and this workflow fails. That is the point.
+# Builds the rig, then runs the reviewer harness on an emulator
+# across every leg, each with its own negative control:
+#   flows        — conforming dApp passes all flows (+ first-screen
+#                  identity against its canon); the defective dApp
+#                  (legacy one-argument signMessage — the VOIDRUNNER
+#                  v1.0.12 defect) is REFUSED at the sign leg.
+#   first-screen — the wrong-screen build (opens as a forum, canon
+#                  declares the product home; QC #6) is REFUSED.
+#   cold-start   — the session build's session survives process
+#                  death; the loss flavour's does not (QC-adjacent:
+#                  the Kingdom session hand-off class).
+#   upgrade      — persisted state survives a v1→v2 upgrade; the
+#                  wipe flavour's bad migration loses it.
+# If any control stops discriminating, this workflow goes red —
+# that is the point. Reports land as artifacts; evidence ceiling is
+# EMULATION-PROVEN, stated in every report.
 
 on:
   push:
     paths:
-      - "rig/**"
       - "tools/reviewer-harness/**"
+      - "rig/**"
       - ".github/workflows/harness.yml"
   pull_request:
     paths:
-      - "rig/**"
       - "tools/reviewer-harness/**"
+      - "rig/**"
       - ".github/workflows/harness.yml"
   workflow_dispatch:
 
@@ -33,17 +41,32 @@ jobs:
           java-version: "17"
       - uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: "8.11.1"
-      - name: Build rig APKs
+          gradle-version: "8.13"
+      - name: Build rig APKs (wallet, defective, wrongscreen, conforming v1, session standard+loss)
         working-directory: rig
-        run: gradle :wallet:assembleDebug :dapp-conforming:assembleDebug :dapp-defective:assembleDebug --stacktrace
+        run: |
+          gradle :wallet:assembleDebug :dapp-defective:assembleDebug :dapp-wrongscreen:assembleDebug :dapp-conforming:assembleStandardDebug :dapp-session:assembleStandardDebug :dapp-session:assembleLossDebug --stacktrace
+      - name: Stage APKs under flat names
+        run: |
+          mkdir -p rig-apks-out
+          cp rig/wallet/build/outputs/apk/debug/wallet-debug.apk rig-apks-out/wallet.apk
+          cp rig/dapp-defective/build/outputs/apk/debug/dapp-defective-debug.apk rig-apks-out/dapp-defective.apk
+          cp rig/dapp-wrongscreen/build/outputs/apk/debug/dapp-wrongscreen-debug.apk rig-apks-out/dapp-wrongscreen.apk
+          cp rig/dapp-conforming/build/outputs/apk/standard/debug/dapp-conforming-standard-debug.apk rig-apks-out/dapp-conforming.apk
+          cp rig/dapp-conforming/build/outputs/apk/standard/debug/dapp-conforming-standard-debug.apk rig-apks-out/upgrade-v1.apk
+          cp rig/dapp-session/build/outputs/apk/standard/debug/dapp-session-standard-debug.apk rig-apks-out/dapp-session.apk
+          cp rig/dapp-session/build/outputs/apk/loss/debug/dapp-session-loss-debug.apk rig-apks-out/dapp-sessionloss.apk
+      - name: Build upgrade targets (versionCode 2 — standard, then wipe flavour)
+        working-directory: rig
+        run: |
+          gradle :dapp-conforming:assembleStandardDebug -PrigVersionCode=2 -PrigVersionName=0.2.0 --stacktrace
+          cp dapp-conforming/build/outputs/apk/standard/debug/dapp-conforming-standard-debug.apk ../rig-apks-out/upgrade-v2.apk
+          gradle :dapp-conforming:assembleWipeDebug -PrigVersionCode=2 -PrigVersionName=0.2.0 --stacktrace
+          cp dapp-conforming/build/outputs/apk/wipe/debug/dapp-conforming-wipe-debug.apk ../rig-apks-out/upgrade-v2-wipe.apk
       - uses: actions/upload-artifact@v4
         with:
           name: rig-apks
-          path: |
-            rig/wallet/build/outputs/apk/debug/*.apk
-            rig/dapp-conforming/build/outputs/apk/debug/*.apk
-            rig/dapp-defective/build/outputs/apk/debug/*.apk
+          path: rig-apks-out/
 
   harness:
     needs: build-rig
@@ -57,27 +80,38 @@ jobs:
         with:
           name: rig-apks
           path: rig-apks
-      - name: Enable KVM (current Ubuntu runners gate /dev/kvm behind a udev rule)
+      - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - name: Conformance + discrimination on the emulator
+      - name: Run every harness leg on the emulator
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 34
+          target: google_apis
           arch: x86_64
           profile: pixel_6
-          # NOTE: this action runs each script line as its own shell —
-          # variables do NOT persist between lines. Paths are inlined
-          # (globs expand inside the line that uses them).
+          disable-animations: true
           script: |
-            node tools/reviewer-harness/run-review.mjs --apk rig-apks/dapp-conforming/build/outputs/apk/debug/dapp-conforming-debug.apk --package com.raaru.shipkit.rigdapp --wallet-apk rig-apks/wallet/build/outputs/apk/debug/wallet-debug.apk --out harness-report-conforming --expect pass
-            node tools/reviewer-harness/run-review.mjs --apk rig-apks/dapp-defective/build/outputs/apk/debug/dapp-defective-debug.apk --package com.raaru.shipkit.rigdefective --wallet-apk rig-apks/wallet/build/outputs/apk/debug/wallet-debug.apk --out harness-report-defective --expect fail-sign
-      - uses: actions/upload-artifact@v4
+            node tools/reviewer-harness/run-review.mjs --mode flows --apk rig-apks/dapp-conforming.apk --package com.raaru.shipkit.rigdapp --wallet-apk rig-apks/wallet.apk --canon rig/canons/dapp-conforming.json --out harness-report-conforming --expect pass
+            node tools/reviewer-harness/run-review.mjs --mode flows --apk rig-apks/dapp-defective.apk --package com.raaru.shipkit.rigdefective --wallet-apk rig-apks/wallet.apk --out harness-report-defective --expect fail-sign
+            node tools/reviewer-harness/run-review.mjs --mode first-screen --apk rig-apks/dapp-wrongscreen.apk --package com.raaru.shipkit.rigwrongscreen --canon rig/canons/dapp-wrongscreen.json --out harness-report-wrongscreen --expect fail-first-screen
+            node tools/reviewer-harness/run-review.mjs --mode cold-start --apk rig-apks/dapp-session.apk --package com.raaru.shipkit.rigsession --wallet-apk rig-apks/wallet.apk --out harness-report-session --expect pass
+            node tools/reviewer-harness/run-review.mjs --mode cold-start --apk rig-apks/dapp-sessionloss.apk --package com.raaru.shipkit.rigsession --wallet-apk rig-apks/wallet.apk --out harness-report-sessionloss --expect fail-session
+            node tools/reviewer-harness/run-review.mjs --mode upgrade --apk-old rig-apks/upgrade-v1.apk --apk-new rig-apks/upgrade-v2.apk --package com.raaru.shipkit.rigdapp --out harness-report-upgrade --expect pass
+            node tools/reviewer-harness/run-review.mjs --mode upgrade --apk-old rig-apks/upgrade-v1.apk --apk-new rig-apks/upgrade-v2-wipe.apk --package com.raaru.shipkit.rigdapp --out harness-report-upgrade-wipe --expect fail-upgrade
+      - name: Upload harness reports
         if: always()
+        uses: actions/upload-artifact@v4
         with:
           name: harness-reports
           path: |
             harness-report-conforming/
             harness-report-defective/
+            harness-report-wrongscreen/
+            harness-report-session/
+            harness-report-sessionloss/
+            harness-report-upgrade/
+            harness-report-upgrade-wipe/
+          if-no-files-found: warn

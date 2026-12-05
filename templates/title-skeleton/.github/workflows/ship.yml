@@ -58,6 +58,11 @@ jobs:
         with:
           name: candidate-apk
           path: candidate
+      - name: Enable KVM (current Ubuntu runners gate /dev/kvm behind a udev rule)
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
       - name: Reviewer harness (ceiling EMULATION-PROVEN)
         uses: reactivecircus/android-emulator-runner@v2
         with:

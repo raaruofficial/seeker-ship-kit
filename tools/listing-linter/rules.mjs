@@ -194,6 +194,25 @@ export const RULES = [
         : `only ${Array.isArray(l.screenshots) ? l.screenshots.length : 0} screenshot(s) — 4 or more recommended.`,
   },
   {
+    id: "MEDIA_MATCHES_PINNED_BUILD",
+    level: "FAIL",
+    prevents:
+      "Listing media that did not come from the pinned build — a screenshot of a different build than the one the lineage pin armed is the wrong-lineage failure (QC audit #7/#8) in media form. Active only when a ship-canon.json is supplied (--canon); the canon's media hashes are the pinned build's media, and the listing's files must hash to them.",
+    check: (l, ctx) => {
+      if (!ctx.canon || !Array.isArray(ctx.canon.media)) return null; // no canon supplied — the rule is inert
+      const pinned = new Map(ctx.canon.media.map((m) => [m.path, m.sha256]));
+      for (const rel of [l.icon, ...(Array.isArray(l.screenshots) ? l.screenshots : [])]) {
+        if (typeof rel !== "string" || !pinned.has(rel)) continue;
+        const actual = ctx.sha256File(rel);
+        if (!actual)
+          return `listing media '${rel}' is pinned in the canon but cannot be read — its bytes cannot be proven to be the pinned build's.`;
+        if (actual.toLowerCase() !== String(pinned.get(rel)).toLowerCase())
+          return `listing media '${rel}' hashes to ${actual}, but the canon record pins ${pinned.get(rel)} for the armed build. This file did not come from the pinned build — media lineage is build lineage.`;
+      }
+      return null;
+    },
+  },
+  {
     id: "PUBLISHER_IDENTITY_PRESENT",
     level: "FAIL",
     prevents: "A listing without a publisher name and contact email cannot clear store intake.",

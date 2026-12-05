@@ -1,0 +1,62 @@
+name: reproducibility
+
+# The reproducible-build probe, on real builds: the scaffold is
+# built TWICE from the same commit (clean between builds) and the
+# probe compares the two APKs byte-for-byte. If they differ, the
+# probe names the differing entries and this workflow fails — a
+# non-reproducible build makes every canon hash a coin flip.
+# The probe also faces its negative control here: a deliberately
+# byte-flipped copy of the first build MUST be refused.
+
+on:
+  push:
+    paths:
+      - "scaffold/**"
+      - "tools/reproducibility/**"
+      - ".github/workflows/reproducibility.yml"
+  pull_request:
+    paths:
+      - "scaffold/**"
+      - "tools/reproducibility/**"
+      - ".github/workflows/reproducibility.yml"
+  workflow_dispatch:
+
+jobs:
+  build-twice:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.11.1"
+      - name: Probe self-test (synthetic discrimination)
+        run: node tools/reproducibility/self-test.mjs
+      - name: First build
+        working-directory: scaffold
+        run: |
+          gradle assembleDebug --stacktrace
+          cp app/build/outputs/apk/debug/app-debug.apk /tmp/build-one.apk
+          sha256sum /tmp/build-one.apk
+      - name: Second build (clean, same commit)
+        working-directory: scaffold
+        run: |
+          gradle clean assembleDebug --stacktrace
+          cp app/build/outputs/apk/debug/app-debug.apk /tmp/build-two.apk
+          sha256sum /tmp/build-two.apk
+      - name: Probe — the two builds must be byte-identical
+        run: node tools/reproducibility/probe.mjs --a /tmp/build-one.apk --b /tmp/build-two.apk
+      - name: Negative control — a byte-flipped copy must be refused, with the difference named
+        run: |
+          node -e "const fs=require('fs'); const b=fs.readFileSync('/tmp/build-one.apk'); b[Math.floor(b.length*0.6)]^=0xff; fs.writeFileSync('/tmp/build-flipped.apk', b);"
+          if node tools/reproducibility/probe.mjs --a /tmp/build-one.apk --b /tmp/build-flipped.apk; then
+            echo "PROBE HAS NO VERDICT POWER: a byte-flipped build was reported identical."
+            exit 1
+          fi
+          echo "negative control OK: flipped build refused."

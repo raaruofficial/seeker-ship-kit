@@ -14,12 +14,20 @@ on:
     paths:
       - "tools/listing-linter/**"
       - "tools/lineage-pin/**"
+      - "tools/coverage/**"
+      - "tools/policy-watch/**"
+      - "coverage.json"
+      - "COVERAGE.md"
       - "examples/**"
       - ".github/workflows/kit-tools.yml"
   pull_request:
     paths:
       - "tools/listing-linter/**"
       - "tools/lineage-pin/**"
+      - "tools/coverage/**"
+      - "tools/policy-watch/**"
+      - "coverage.json"
+      - "COVERAGE.md"
       - "examples/**"
       - ".github/workflows/kit-tools.yml"
   workflow_dispatch:
@@ -32,10 +40,14 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "20"
-      - name: Listing linter self-test (must refuse the Paper Moon shape)
+      - name: Listing linter self-test (must refuse the Paper Moon shape + media from another build)
         run: node tools/listing-linter/self-test.mjs
-      - name: Lineage pin self-test (must refuse wrong hash and wrong package)
+      - name: Lineage pin self-test (must refuse wrong hash, wrong package, tampered/missing bundle members)
         run: node tools/lineage-pin/self-test.mjs
+      - name: Coverage ledger check (every QC instance accounted for; covered rows name existing checks)
+        run: node tools/coverage/check-coverage.mjs
+      - name: Policy watch self-test (normaliser must ignore chrome churn and catch a changed sentence)
+        run: node tools/policy-watch/watch.mjs --self-test
       - name: Lineage pin against the real VOIDRUNNER canon (structural — APK not in repo)
         run: |
           node -e "const c=require('./examples/voidrunner/ship-canon.json'); if(c.product!=='VOIDRUNNER'||c.package!=='com.voidrunner.app'||!/^[0-9a-f]{64}$/.test(c.apk_sha256)) { console.error('canon malformed'); process.exit(1);} console.log('canon shape OK:', c.product, c.package, c.apk_sha256.slice(0,12)+'…')"

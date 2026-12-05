@@ -7,11 +7,16 @@
 // against the real rules before any submission, mechanically.
 //
 // Usage:
-//   node lint-listing.mjs <listing.json> [--json]
+//   node lint-listing.mjs <listing.json> [--canon <ship-canon.json>] [--json]
+// With --canon, the MEDIA_MATCHES_PINNED_BUILD rule activates: the
+// listing's media must hash to the canon's pinned media hashes, so a
+// listing cannot carry screenshots from a different build than the
+// one the lineage pin armed.
 // Exit codes: 0 = pass (warnings allowed), 1 = at least one FAIL rule
-// tripped, 2 = the listing could not be read at all.
+// tripped, 2 = the listing (or canon) could not be read at all.
 
 import { readFileSync, existsSync } from "node:fs";
+import { createHash } from "node:crypto";
 import { dirname, resolve } from "node:path";
 import { RULES } from "./rules.mjs";
 
@@ -44,7 +49,7 @@ export function imageInfo(absPath) {
   return null;
 }
 
-export function lintListing(listingPath) {
+export function lintListing(listingPath, opts = {}) {
   const abs = resolve(listingPath);
   const baseDir = dirname(abs);
   let listing;
@@ -53,9 +58,25 @@ export function lintListing(listingPath) {
   } catch (e) {
     return { ok: false, unreadable: true, error: `cannot read listing '${listingPath}': ${e.message}`, findings: [] };
   }
+  let canon = null;
+  if (opts.canonPath) {
+    try {
+      canon = JSON.parse(readFileSync(resolve(opts.canonPath), "utf8"));
+    } catch (e) {
+      return { ok: false, unreadable: true, error: `cannot read canon '${opts.canonPath}': ${e.message}`, findings: [] };
+    }
+  }
   const ctx = {
     fileExists: (rel) => existsSync(resolve(baseDir, rel)),
     imageInfo: (rel) => imageInfo(resolve(baseDir, rel)),
+    sha256File: (rel) => {
+      try {
+        return createHash("sha256").update(readFileSync(resolve(baseDir, rel))).digest("hex");
+      } catch {
+        return null;
+      }
+    },
+    canon,
   };
   const findings = [];
   for (const rule of RULES) {
@@ -69,12 +90,14 @@ export function lintListing(listingPath) {
 function main() {
   const args = process.argv.slice(2);
   const json = args.includes("--json");
-  const target = args.find((a) => !a.startsWith("--"));
+  const canonIdx = args.indexOf("--canon");
+  const canonPath = canonIdx >= 0 ? args[canonIdx + 1] : null;
+  const target = args.find((a, i) => !a.startsWith("--") && args[i - 1] !== "--canon");
   if (!target) {
-    console.error("usage: lint-listing.mjs <listing.json> [--json]");
+    console.error("usage: lint-listing.mjs <listing.json> [--canon <ship-canon.json>] [--json]");
     process.exit(2);
   }
-  const result = lintListing(target);
+  const result = lintListing(target, { canonPath });
   if (result.unreadable) {
     console.error(`LISTING LINT: UNREADABLE — ${result.error}`);
     process.exit(2);

@@ -8,12 +8,24 @@
 //          byte flipped) MUST be REFUSED for hash mismatch.
 //   CASE 3 (wrong product): a canon naming a different package MUST
 //          be REFUSED for package mismatch.
+//   CASE 4 (full bundle): a canon declaring media + legal members
+//          whose bytes all match MUST PASS the bundle check.
+//   CASE 5 (tampered media): the same bundle with ONE BYTE flipped
+//          in a screenshot MUST be REFUSED, naming the media hash
+//          mismatch and the file.
+//   CASE 6 (missing member): the same bundle with a declared legal
+//          page deleted MUST be REFUSED as a missing member.
 // The synthetic APK is built here (zip + binary AndroidManifest.xml
 // written by this file), so the test is hermetic and exercises the
-// same AXML parser the gate uses on real APKs.
+// same AXML parser the gate uses on real APKs. Bundle members are
+// staged in a temp dir; the pin hashes bytes (image validity is the
+// listing linter's job, not the pin's).
 
 import { createHash } from "node:crypto";
-import { checkPin } from "./pin-check.mjs";
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { checkPin, checkBundle, sha256Hex } from "./pin-check.mjs";
 import { packageNameFromApk } from "./axml.mjs";
 
 // --- CRC32 (for the zip writer) ------------------------------------
@@ -170,5 +182,54 @@ if (c3.ok || !c3.problems.some((p) => p.includes("package mismatch"))) {
   failures++;
 } else console.log("CASE 3 PASS: wrong-package canon refused — package mismatch named.");
 
-console.log(failures === 0 ? "PIN SELF-TEST: DISCRIMINATION PROVEN (3/3 cases)." : "PIN SELF-TEST: FAILED.");
+// --- bundle cases (4–6): the v1.1 bundle-wide pin -------------------
+const bundleDir = mkdtempSync(join(tmpdir(), "ship-kit-pin-"));
+mkdirSync(join(bundleDir, "media"), { recursive: true });
+mkdirSync(join(bundleDir, "legal"), { recursive: true });
+const shotBytes = Buffer.from("synthetic screenshot bytes — the pin hashes bytes; image validity is the linter's job");
+const iconBytes = Buffer.from("synthetic icon bytes");
+const privacyBytes = Buffer.from("<html><body>Privacy policy of the pin test product.</body></html>");
+writeFileSync(join(bundleDir, "media", "shot1.png"), shotBytes);
+writeFileSync(join(bundleDir, "media", "icon.png"), iconBytes);
+writeFileSync(join(bundleDir, "legal", "privacy.html"), privacyBytes);
+const bundleCanon = {
+  ...canon,
+  media: [
+    { path: "media/icon.png", sha256: sha256Hex(iconBytes) },
+    { path: "media/shot1.png", sha256: sha256Hex(shotBytes) },
+  ],
+  legal: [{ name: "privacy", path: "legal/privacy.html", sha256: sha256Hex(privacyBytes) }],
+};
+const readBundle = (rel) => {
+  try {
+    return readFileSync(join(bundleDir, rel));
+  } catch {
+    return null;
+  }
+};
+
+const c4 = checkBundle(bundleCanon, apk, readBundle);
+if (!c4.ok) {
+  console.log(`CASE 4 FAIL: the intact bundle was refused (${c4.problems.join(" ")}).`);
+  failures++;
+} else console.log(`CASE 4 PASS: full bundle passes — ${c4.checked.length} member(s) verified (apk + 2 media + 1 legal).`);
+
+const tamperedShot = Buffer.from(shotBytes);
+tamperedShot[10] ^= 0xff;
+writeFileSync(join(bundleDir, "media", "shot1.png"), tamperedShot);
+const c5 = checkBundle(bundleCanon, apk, readBundle);
+if (c5.ok || !c5.problems.some((p) => p.includes("media hash mismatch") && p.includes("media/shot1.png"))) {
+  console.log("CASE 5 FAIL: one-byte-tampered screenshot was not refused with the media mismatch named.");
+  failures++;
+} else console.log("CASE 5 PASS: tampered screenshot refused — media hash mismatch named for media/shot1.png.");
+writeFileSync(join(bundleDir, "media", "shot1.png"), shotBytes); // restore for case 6 isolation
+
+rmSync(join(bundleDir, "legal", "privacy.html"));
+const c6 = checkBundle(bundleCanon, apk, readBundle);
+if (c6.ok || !c6.problems.some((p) => p.includes("legal member missing") && p.includes("legal/privacy.html"))) {
+  console.log("CASE 6 FAIL: bundle with a deleted legal page was not refused as a missing member.");
+  failures++;
+} else console.log("CASE 6 PASS: deleted legal page refused — legal member missing named for legal/privacy.html.");
+
+console.log(failures === 0 ? "PIN SELF-TEST: DISCRIMINATION PROVEN (6/6 cases)." : "PIN SELF-TEST: FAILED.");
 process.exit(failures === 0 ? 0 : 1);

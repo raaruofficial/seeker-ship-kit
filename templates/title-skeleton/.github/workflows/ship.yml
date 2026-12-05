@@ -91,7 +91,7 @@ jobs:
       - name: Fetch the Ship Kit (linter)
         run: git clone --depth 1 https://github.com/raaruofficial/seeker-ship-kit.git /tmp/ship-kit
       - name: Listing linter
-        run: node /tmp/ship-kit/tools/listing-linter/lint-listing.mjs listing.json
+        run: node /tmp/ship-kit/tools/listing-linter/lint-listing.mjs listing.json --canon ship-canon.json
 
   pin:
     needs: build
@@ -107,5 +107,5 @@ jobs:
         with:
           name: candidate-apk
           path: candidate
-      - name: Lineage pin — refuses any APK that is not the canon build
-        run: node /tmp/ship-kit/tools/lineage-pin/pin-check.mjs ship-canon.json candidate/app-debug.apk
+      - name: Lineage pin — refuses any APK (or bundle member) that is not the canon build
+        run: node /tmp/ship-kit/tools/lineage-pin/pin-check.mjs --canon ship-canon.json --apk candidate/app-debug.apk --bundle-dir .

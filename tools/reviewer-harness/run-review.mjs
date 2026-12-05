@@ -376,6 +376,16 @@ async function runUpgrade() {
   grade("upgrade-version-advanced", advanced,
     `versionCode ${vcOld ?? "?"} → ${vcNew ?? "?"}${advanced ? "" : " — the 'upgrade' did not advance the version; the leg would be vacuous"}`);
   if (!advanced) return false;
+  // Kill the old process/task before relaunching: without this,
+  // `am start` delivers the new intent to the still-running v1
+  // activity (onNewIntent, which the rig does not handle) and the
+  // check never runs — CI run 47513858102 timed out with no
+  // verdict marker at all. force-stop does NOT clear app data
+  // (that is `pm clear`); persisted state survives, which is the
+  // whole point of the leg. It is also the realistic shape: after
+  // a store upgrade, the app is not running when next opened.
+  try { adbShell(`am force-stop ${PKG}`); } catch {}
+  await sleep(1000);
   const offset = await lineCount();
   launch("persist-check");
   const verdict = await waitForMarker(

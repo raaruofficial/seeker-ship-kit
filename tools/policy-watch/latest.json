@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-05T10:54:33.005Z",
+  "generated_at": "2026-12-07T14:59:24.485Z",
   "sources": {
     "publisher-policy": {
       "url": "https://legal.solanamobile.com/publisher-policy-web",
@@ -9,8 +9,8 @@
     },
     "submit-new-app": {
       "url": "https://docs.solanamobile.com/dapp-store/submit-new-app",
-      "sha256": "9a2b9a89fb272ff0b7d22216f60f9401f2f616c6383e76cbe1ee1dda6a03b8f5",
-      "snapshot": "snapshots/submit-new-app-9a2b9a89fb27.txt",
+      "sha256": "a145c163379768a2c17f5fa347684daf31b55b42336658498854c4a5c540ed93",
+      "snapshot": "snapshots/submit-new-app-a145c1633797.txt",
       "chars": 54267
     }
   }
